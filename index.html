@@ -4,57 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101415">
-  <meta name="description" content="Калькулятор HEX и DEC, просмотр IEEE 754, целых чисел и порядка байтов.">
-  <title>HexHelper — инспектор чисел</title>
+  <meta name="description" content="Калькулятор HEX и DEC, просмотр целых чисел, IEEE 754 и порядка байтов.">
+  <title>HexHelper</title>
   <link rel="icon" href="./site/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./site/style.css">
   <script type="module" src="./site/app.mjs"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="frame bar-layout">
-      <div class="brand"><img src="./site/icon.svg" width="31" height="31" alt=""><span>Hex<span>Helper</span></span></div>
-      <a class="source" href="https://github.com/Fabio-Longo/HexHelper">Код на GitHub <span aria-hidden="true">↗</span></a>
-    </div>
-  </header>
-  <main class="frame">
-    <div class="intro">
-      <div><div class="eyebrow"><span class="tiny-dot"></span> ЧИСЛОВОЙ ИНСТРУМЕНТ</div><h1>Инспектор чисел<span>.</span></h1></div>
-      <p>От выражения до байтов.<br> Считайте в HEX и DEC и смотрите, как результат хранится в памяти.</p>
-    </div>
-    <section class="console" aria-labelledby="expression-label">
-      <div class="console-head"><label id="expression-label" for="expression"><span class="index">01 /</span> Выражение</label><span class="live"><span class="tiny-dot"></span> АВТОРАСЧЁТ</span></div>
-      <div class="editor-wrap">
-        <span class="prompt" aria-hidden="true">›</span>
-        <div class="editor">
-          <div class="ink-clip" aria-hidden="true"><div id="ink"></div></div>
-          <input id="expression" aria-describedby="editor-help token-state" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="1024" type="text" placeholder="Например: 0x1234 + 10">
-        </div>
-        <button type="button" class="clear" id="clear" aria-label="Очистить выражение" title="Очистить выражение">×</button>
+  <main class="workspace" aria-label="HexHelper">
+    <div class="entry">
+      <div class="editor">
+        <div class="ink-clip" aria-hidden="true"><div id="ink"></div></div>
+        <input id="expression" aria-label="Выражение" aria-describedby="token-state" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="1024" type="text">
       </div>
-      <div id="editor-help" class="editor-help"><span class="swatch hex-color">HEX</span><span class="swatch dec-color">DEC</span><span>Нажмите число, чтобы сменить основание. <kbd>Alt</kbd> + <kbd>Enter</kbd> у курсора.</span></div>
-      <div id="token-state" class="sr-only" aria-live="polite"></div>
-      <div id="feedback" class="feedback" aria-live="polite" hidden></div>
-      <div class="examples" aria-label="Примеры"><span>Примеры</span><button type="button" data-example="0x3F800000">0x3F800000</button><button type="button" data-example="0x1234">0x1234</button><button type="button" data-example="255 + 1">255 + 1</button><button type="button" data-example="0.1 + 0.2">0.1 + 0.2</button></div>
-    </section>
-    <section id="output" class="output" aria-labelledby="result-heading" hidden>
-      <div class="result-heading"><h2 id="result-heading"><span class="index">02 /</span> Представления</h2><span class="mode" id="mode"></span></div>
+      <button type="button" class="help-button" id="help-button" aria-label="Справка" aria-haspopup="dialog" aria-controls="help">?</button>
+    </div>
+    <div id="token-state" class="sr-only" aria-live="polite"></div>
+    <div id="feedback" class="feedback" aria-live="polite" hidden></div>
+    <section id="output" aria-label="Представления результата" hidden>
       <div class="summary">
-        <div class="summary-side"><span class="hex-color">HEX <small>· 16</small></span><div id="hex-slot"></div></div>
-        <div class="summary-side"><span class="dec-color">DEC <small>· 10</small></span><div id="dec-slot"></div></div>
+        <div class="summary-item hex-color"><span class="summary-label">HEX LE</span><div id="hex-le-slot"></div></div>
+        <div class="summary-item hex-color"><span class="summary-label">HEX BE</span><div id="hex-be-slot"></div></div>
+        <div class="summary-item dec-color"><span class="summary-label">DEC</span><div id="dec-slot"></div></div>
       </div>
-      <div class="table-title"><span>Разрядность и порядок байтов</span><span class="copy-hint" aria-hidden="true">⧉ Нажмите значение, чтобы скопировать</span></div>
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Таблица представлений; на узком экране прокручивается по горизонтали">
-        <table>
-          <caption class="sr-only">Целочисленные и вещественные представления результата</caption>
-          <thead><tr><th scope="col">Тип</th><th scope="col">Значение</th><th scope="col">Big Endian <span>HEX</span></th><th scope="col">Little Endian <span>HEX</span></th><th scope="col">Биты <span>от старшего</span></th></tr></thead>
-          <tbody id="rows"></tbody>
-        </table>
-      </div>
-      <p class="notation"><span>BE — от старшего байта к младшему. LE — наоборот.</span> <span>≈ — округлённое значение.</span><span class="mobile-note">Прокрутите таблицу вправо, чтобы увидеть биты.</span></p>
+      <div id="tables" class="tables"></div>
     </section>
-    <footer><span>HexHelper</span><span><span class="tiny-dot"></span> Вычисления остаются в браузере</span></footer>
   </main>
+  <dialog id="help" aria-labelledby="help-title">
+    <form method="dialog" class="help-header"><h1 id="help-title">HexHelper</h1><button class="help-button" aria-label="Закрыть справку">×</button></form>
+    <p><b class="hex-color">HEX</b>: <code>0xFF</code> или <code>FF</code>. <b class="dec-color">DEC</b>: <code>255</code>, <code>0.5</code> или <code>1e3</code>. Нажатие на число меняет основание, если допустимы оба варианта. С клавиатуры — <kbd>Alt</kbd> + <kbd>Enter</kbd> у курсора.</p>
+    <p>Поддерживаются скобки, <code>+ − * / %</code> и степень <code>**</code> или <code>^</code>. Нажмите на результат, чтобы скопировать его.</p>
+    <p>В режиме HEX → DEC байты идут слева направо и делятся на блоки по ширине типа. В каждом блоке BE читает старший байт первым, LE — младший. Неполный блок дополняется нулями в старших разрядах. В сводке HEX LE показывает разворот <em>всей</em> последовательности, не отдельных блоков.</p>
+    <p>Если результат дробный, HEX-сводка показывает Float64. В таблицах <code>u</code> обозначает значение или кодирование без знака, <code>≈</code> — округление, <code>01</code> переключает биты. Прочерк означает, что значение не помещается или не является целым.</p>
+    <div class="examples" aria-label="Примеры"><button type="button" data-example="8C4319928">8C4319928</button><button type="button" data-example="0x3F800000">0x3F800000</button><button type="button" data-example="255 + 1">255 + 1</button><button type="button" data-example="0.1 + 0.2">0.1 + 0.2</button></div>
+    <a href="https://github.com/Fabio-Longo/HexHelper">Код на GitHub ↗</a>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

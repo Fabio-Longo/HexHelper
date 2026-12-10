@@ -1,10 +1,11 @@
 import {tokenize,evaluate,editRange,remapOverrides} from './engine.mjs';
-import {inspect} from './inspect.mjs';
+import {inspectCompact} from './inspect.mjs';
 
 const byId = id => document.getElementById(id);
-const input = byId('expression'), ink = byId('ink'), rows = byId('rows'), output = byId('output');
+const input = byId('expression'), ink = byId('ink'), tables = byId('tables'), output = byId('output'), help = byId('help');
 let source = '', tokens = [], overrides = new Map(), before, pointer, toastTimer;
 const past = [], future = [];
+const bitViews = new Set();
 const el = (tag,cls,text) => {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -43,59 +44,80 @@ function copyButton(text,field,label,approximate = false) {
   button.append(datum);
   return button;
 }
-function summary(id,value,approximate) {
-  const button = copyButton(value,'summary',id.toUpperCase(),approximate);
+function summary(id,value,approximate,detail = '') {
+  const button = copyButton(value,'summary',`${id.toUpperCase()}${detail}`,approximate);
   button.querySelector('.datum').id = `${id}-result`;
+  button.title = `${value}${detail}`;
   byId(`${id}-slot`).replaceChildren(button);
 }
-function table(data, mode) {
-  const body = document.createDocumentFragment();
-  let prior = '';
-  for (const r of data) {
-    const tr = el('tr');
-    tr.dataset.row = r.label;
-    const group = `${r.label.startsWith('Float') ? 'float' : 'int'}${r.width}`;
-    if (group !== prior && prior) tr.className = 'group-start';
-    prior = group;
-    const th = el('th');
-    th.scope = 'row';
-    th.append(el('span','row-label',r.label),el('span','row-detail',r.detail));
-    tr.append(th);
-    const valueCell = el('td');
-    if (!r.values.length) valueCell.append(el('span','empty','—'));
-    for (const v of r.values) {
-      if (mode === 'dec' && r.label.startsWith('Float')) {
-        valueCell.append(copyButton(`0x${r.be.replaceAll(' ','')}`,'encoding',`${r.label}, HEX`,v.encodingApprox));
-        valueCell.append(el('br'));
+function renderTables(data,mode) {
+  const cards = document.createDocumentFragment();
+  for (const type of data) {
+    const card = el('section','type');
+    card.dataset.type = type.label;
+    const bar = el('div','type-title');
+    const title = el('h2',null,type.label);
+    title.id = `type-${type.label}`;
+    const bits = el('button','bits-toggle','01');
+    bits.type = 'button';
+    bits.dataset.bits = type.label;
+    bits.title = 'Показать биты';
+    bits.setAttribute('aria-label',`${type.label}: переключить отображение битов`);
+    bits.setAttribute('aria-pressed',String(bitViews.has(type.label)));
+    card.classList.toggle('show-bits',bitViews.has(type.label));
+    bar.append(title,bits);
+    const table = el('table');
+    table.setAttribute('aria-labelledby',title.id);
+    const heading = table.createTHead().insertRow();
+    for (const label of ['Байт','Big Endian','Little Endian']) {
+      const th = el('th',label === 'Байт' ? 'offset' : null);
+      th.scope = 'col';
+      th.append(label === 'Байт' ? el('span','sr-only','Смещение в байтах') : label);
+      heading.append(th);
+    }
+    const body = table.createTBody();
+    for (const row of type.rows) {
+      const tr = body.insertRow();
+      const offset = el('th',null,String(row.offset));
+      offset.scope = 'row';
+      tr.append(offset);
+      for (const [field,label] of [['be','Big Endian'],['le','Little Endian']]) {
+        const td = tr.insertCell();
+        const values = el('div','numeric-value');
+        for (const v of row[field]) {
+          const name = `${type.label}, ${label}, байт ${row.offset}${v.unsignedOnly ? ', без знака' : ''}`;
+          const btn = copyButton(v.text,field,name,v.approximate);
+          if (mode === 'dec') btn.classList.add('byte-value');
+          if (v.unsignedOnly) btn.append(el('span','qualifier','u'));
+          values.append(btn);
+        }
+        if (!row[field].length) values.append(el('span','empty','—'));
+        const raw = el('div','bit-value');
+        const bitString = field === 'be' ? row.bitsBE : row.bitsLE;
+        raw.append(bitString === null ? el('span','empty','—') : copyButton(bitString,'bits',`${type.label}, ${label}, биты`));
+        td.append(values,raw);
       }
-      valueCell.append(copyButton(v.text,'value',`${r.label}, значение`,v.approximate));
     }
-    tr.append(valueCell);
-    for (const [field,label] of [['be','Big Endian'],['le','Little Endian'],['bits','биты']]) {
-      const td = el('td');
-      td.append(r[field] === null ? el('span','empty','—') : copyButton(r[field],field,`${r.label}, ${label}`));
-      tr.append(td);
-    }
-    body.append(tr);
+    card.append(bar,table);
+    cards.append(card);
   }
-  rows.replaceChildren(body);
+  tables.replaceChildren(cards);
 }
 function calculate() {
   tint();
-  byId('clear').disabled = !source;
   const feedback = byId('feedback');
   feedback.hidden = true;
   feedback.textContent = '';
   if (!source.trim()) { output.hidden = true; return; }
   try {
     const result = evaluate(tokens,overrides);
-    const formatted = inspect(result);
-    const mode = byId('mode');
-    mode.dataset.mode = result.mode;
-    mode.textContent = result.mode === 'hex' ? 'HEX → DEC' : 'DEC → HEX';
-    summary('hex',formatted.hex,formatted.hexApprox);
+    const lone = tokens.length === 1 && baseOf(tokens[0]) === 'hex' ? tokens[0] : null;
+    const formatted = inspectCompact(result,{hexDigits:lone?.text.replace(/^0x/i,'').length ?? 0});
+    const detail = formatted.summaryKind === 'float64' ? ' · Float64' : '';
+    summary('hex-le',formatted.le,formatted.hexApprox,detail);
+    summary('hex-be',formatted.be,formatted.hexApprox,detail);
     summary('dec',formatted.dec,formatted.decApprox);
-    table(formatted.rows,result.mode);
+    renderTables(formatted.tables,result.mode);
     output.hidden = false;
   } catch (error) {
     feedback.textContent = error.message;
@@ -193,9 +215,9 @@ input.addEventListener('keydown',e => {
     ?? tokens.find(t => t.kind === 'number' && t.end === p);
   toggle(t);
 });
-byId('clear').addEventListener('click', () => { replace(''); input.focus(); });
+byId('help-button').addEventListener('click', () => help.showModal());
 for (const button of document.querySelectorAll('[data-example]')) {
-  button.addEventListener('click', () => { replace(button.dataset.example); input.focus(); input.setSelectionRange(source.length,source.length); });
+  button.addEventListener('click', () => { help.close(); replace(button.dataset.example); input.focus(); input.setSelectionRange(source.length,source.length); });
 }
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); return true; }
@@ -214,6 +236,14 @@ async function copy(text) {
   }
 }
 output.addEventListener('click',async e => {
+  const bits = e.target.closest('button[data-bits]');
+  if (bits) {
+    const type = bits.dataset.bits;
+    if (bitViews.has(type)) bitViews.delete(type); else bitViews.add(type);
+    bits.setAttribute('aria-pressed',String(bitViews.has(type)));
+    bits.closest('.type').classList.toggle('show-bits',bitViews.has(type));
+    return;
+  }
   const button = e.target.closest('button[data-copy]');
   if (!button) return;
   const success = await copy(button.dataset.copy);
