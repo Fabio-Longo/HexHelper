@@ -113,6 +113,11 @@ try {
   await delay(100);
   assert.equal(await js('document.documentElement.scrollWidth'),390);
   assert.equal(await text('#dec-result'),'1065353216');
+  assert.equal(await js(`(() => {
+    const table = document.querySelector('.table-scroll').getBoundingClientRect();
+    const le = document.querySelector('thead th:nth-child(4)').getBoundingClientRect();
+    return le.right <= table.right && le.left > table.left;
+  })()`),true,'Both byte-order columns should be visible at the default scroll position on mobile');
   await screenshot('mobile');
   assert.deepEqual(errors,[]);
   console.log(`Chromium smoke passed: ${url} (live input, override/edit, keyboard, errors, BE/LE, Float32, clipboard, 390px, no exceptions)`);
