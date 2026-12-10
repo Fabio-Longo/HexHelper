@@ -1,0 +1,116 @@
+const digits = '0123456789ABCDEF';
+const abs = n => n < 0n ? -n : n;
+const bitLength = n => n.toString(2).length;
+const floatFormats = [{width:32, fraction:23, exponent:8, bias:127}, {width:64, fraction:52, exponent:11, bias:1023}];
+
+function positional(value, radix, limit) {
+  const {n,d,negativeZero,approximate} = value;
+  const integer = (abs(n) / d).toString(radix).toUpperCase();
+  let remainder = abs(n) % d, fraction = '';
+  const base = BigInt(radix);
+  while (remainder && fraction.length < limit) {
+    remainder *= base;
+    fraction += digits[Number(remainder / d)];
+    remainder %= d;
+  }
+  const sign = n < 0n || negativeZero ? '-' : '';
+  if (radix === 10 && integer === '0' && remainder && !/[1-9]/.test(fraction)) {
+    let lead = abs(n), exponent = 0;
+    while (lead < d) { lead *= 10n; exponent--; }
+    let mantissa = String(lead / d);
+    lead = lead % d;
+    if (lead) {
+      mantissa += '.';
+      for (let i = 0; i < 16 && lead; i++) { lead *= 10n; mantissa += lead / d; lead %= d; }
+    }
+    return {text:`${sign}${mantissa}e${exponent}`, approximate:approximate || Boolean(lead)};
+  }
+  return {text:`${sign}${radix === 16 ? '0x' : ''}${integer}${fraction ? `.${fraction}` : ''}`, approximate:approximate || Boolean(remainder)};
+}
+
+function layout(raw, width) {
+  const bytes = raw.toString(16).toUpperCase().padStart(width / 4,'0').match(/../g);
+  return {
+    bits: raw.toString(2).padStart(width,'0').match(/.{8}/g).join(' '),
+    be: bytes.join(' '),
+    le: bytes.toReversed().join(' '),
+  };
+}
+function row(label,width,detail,raw = null,values = []) {
+  return {label,width,detail,values,...(raw === null ? {bits:null,be:null,le:null} : layout(raw,width))};
+}
+function fittingBits(n,width) {
+  const w = BigInt(width);
+  if (n < -(1n << (w - 1n)) || n >= 1n << w) return null;
+  return BigInt.asUintN(width,n);
+}
+function conversionBits(n,width,signed) {
+  const w = BigInt(width);
+  const signBound = 1n << (w - 1n);
+  if (signed ? n < -signBound || n >= signBound : n < 0n || n >= 1n << w) return null;
+  return BigInt.asUintN(width,n);
+}
+function integerRows(value,mode) {
+  return [8,16,32,64].flatMap(width => [true,false].map(signed => {
+    const label = `${signed ? 'Int' : 'UInt'}${width}`;
+    const detail = signed ? 'со знаком' : 'без знака';
+    if (value.d !== 1n) return row(label,width,'не целое');
+    const raw = mode === 'hex' ? fittingBits(value.n,width) : conversionBits(value.n,width,signed);
+    if (raw === null) return row(label,width,'вне диапазона');
+    const text = mode === 'hex'
+      ? String(signed ? BigInt.asIntN(width,raw) : raw)
+      : `0x${raw.toString(16).toUpperCase().padStart(width / 4,'0')}`;
+    return row(label,width,detail,raw,[{text,approximate:value.approximate}]);
+  }));
+}
+
+// Quantize the exact rational directly at the target format's precision.
+function floatEncoding(value,format) {
+  const {n,d,negativeZero,approximate} = value;
+  const {width,fraction,exponent,bias} = format;
+  const sign = n < 0n || negativeZero ? 1n << BigInt(width - 1) : 0n;
+  if (n === 0n) return {raw:sign,approximate};
+  const a = abs(n), mantissaBits = BigInt(fraction), leading = 1n << mantissaBits;
+  const infinity = ((1n << BigInt(exponent)) - 1n) << mantissaBits;
+  let e = bitLength(a) - bitLength(d);
+  if (e >= 0 ? a < (d << BigInt(e)) : (a << BigInt(-e)) < d) e--;
+  if (e > bias) return {raw:sign | infinity,approximate:true};
+  const minimum = 1 - bias;
+  const scale = fraction - Math.max(minimum,e);
+  const numerator = scale >= 0 ? a << BigInt(scale) : a;
+  const denominator = scale < 0 ? d << BigInt(-scale) : d;
+  let q = numerator / denominator;
+  const rem = numerator % denominator;
+  if (2n * rem > denominator || (2n * rem === denominator && q % 2n)) q++;
+  if (e < minimum) return {raw:sign | q,approximate:approximate || Boolean(rem)};
+  if (q === leading * 2n) { q >>= 1n; e++; }
+  const raw = e > bias ? infinity : (BigInt(e + bias) << mantissaBits) | (q - leading);
+  return {raw:sign | raw,approximate:approximate || Boolean(rem) || e > bias};
+}
+function decodeFloat(raw,width) {
+  const view = new DataView(new ArrayBuffer(width / 8));
+  if (width === 32) view.setUint32(0,Number(raw));
+  else view.setBigUint64(0,raw);
+  const v = width === 32 ? view.getFloat32(0) : view.getFloat64(0);
+  return Object.is(v,-0) ? '-0' : String(v);
+}
+function floatRows(value,mode) {
+  return floatFormats.flatMap(format => {
+    const {width} = format, name = `Float${width}`;
+    const encoded = floatEncoding(value,format);
+    const converted = row(mode === 'hex' ? `${name} · число` : name,width,'кодирование IEEE 754',encoded.raw,[{
+      text:decodeFloat(encoded.raw,width),approximate:encoded.approximate,
+    }]);
+    if (mode === 'dec') return [converted];
+    const raw = fittingBits(value.n,width);
+    const reinterpreted = raw === null ? row(name,width,'вне диапазона') : row(name,width,'чтение битов IEEE 754',raw,[{
+      text:decodeFloat(raw,width),approximate:value.approximate,
+    }]);
+    return [reinterpreted,converted];
+  });
+}
+export function inspect({value,mode}) {
+  const hex = positional(value,16,16), dec = positional(value,10,24);
+  return {hex:hex.text,dec:dec.text,hexApprox:hex.approximate,decApprox:dec.approximate,
+    rows:[...integerRows(value,mode),...floatRows(value,mode)]};
+}
