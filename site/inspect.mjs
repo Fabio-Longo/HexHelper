@@ -133,3 +133,60 @@ export function inspect({value,mode}) {
   return {hex:hex.text,dec:dec.text,hexApprox:hex.approximate,decApprox:dec.approximate,
     rows:[...integerRows(value,mode),...floatRows(value,mode)]};
 }
+
+const tableTypes = [8,16,32,64].map(width => ({width,label:`Int${width}`}))
+  .concat(floatFormats.map(format => ({width:format.width,label:`Float${format.width}`,format})));
+
+function byteStream(value,minDigits) {
+  const {n} = value;
+  // For a negative result use the smallest whole-byte signed representation.
+  const significant = n < 0n ? bitLength(~n) + 1 : bitLength(n);
+  const width = Math.max(Math.ceil(significant / 8),Math.ceil(minDigits / 2)) * 8;
+  return BigInt.asUintN(width,n).toString(16).toUpperCase().padStart(width / 4,'0').match(/../g);
+}
+function decodedCell(raw,{width,format},approximate) {
+  if (format) return [floatValue(raw,format,approximate)];
+  const signed = BigInt.asIntN(width,raw);
+  const values = [{text:String(signed),approximate}];
+  if (signed !== raw) values.push({text:String(raw),approximate,unsignedOnly:true});
+  return values;
+}
+function bitText(raw,width) {
+  return raw.toString(2).padStart(width,'0').match(/.{8}/g).join(' ');
+}
+function blockRows(stream,type,approximate) {
+  const step = type.width / 8;
+  const rows = [];
+  for (let offset = 0; offset < stream.length; offset += step) {
+    const block = stream.slice(offset,offset + step);
+    const beRaw = BigInt(`0x${block.join('')}`);
+    const leRaw = BigInt(`0x${block.toReversed().join('')}`);
+    rows.push({offset,be:decodedCell(beRaw,type,approximate),le:decodedCell(leRaw,type,approximate),
+      bitsBE:bitText(beRaw,type.width),bitsLE:bitText(leRaw,type.width)});
+  }
+  return rows;
+}
+function encodeRow(value,{width,format}) {
+  const signed = !format && value.d === 1n ? conversionBits(value.n,width,true) : null;
+  const unsigned = !format && value.d === 1n ? conversionBits(value.n,width,false) : null;
+  const encoded = format ? floatEncoding(value,format) : {raw:signed ?? unsigned,approximate:value.approximate};
+  if (encoded.raw === null) return {offset:0,be:[],le:[],bitsBE:null,bitsLE:null};
+  const bytes = encoded.raw.toString(16).toUpperCase().padStart(width / 4,'0').match(/../g);
+  const cell = seq => ({text:seq.join(''),approximate:encoded.approximate,unsignedOnly:!format && signed === null});
+  return {offset:0,be:[cell(bytes)],le:[cell(bytes.toReversed())],bitsBE:bitText(encoded.raw,width),
+    bitsLE:bytes.toReversed().map(b => parseInt(b,16).toString(2).padStart(8,'0')).join(' ')};
+}
+export function inspectCompact({value,mode},{hexDigits = 0} = {}) {
+  const dec = positional(value,10,24);
+  const floatSummary = value.d !== 1n || value.negativeZero;
+  const encoded = floatSummary ? floatEncoding(value,floatFormats[1]) : null;
+  const stream = encoded ? encoded.raw.toString(16).toUpperCase().padStart(16,'0').match(/../g)
+    : byteStream(value,mode === 'hex' ? hexDigits : 0);
+  // A HEX negative zero is still an integer bit stream for table interpretation.
+  const blocks = mode === 'hex' && encoded ? byteStream(value,hexDigits) : stream;
+  return {be:stream.join(''),le:stream.toReversed().join(''),dec:dec.text,decApprox:dec.approximate,
+    hexApprox:encoded?.approximate ?? value.approximate,summaryKind:floatSummary ? 'float64' : 'bytes',
+    tables:tableTypes.map(type => ({label:type.label,width:type.width,
+      rows:mode === 'hex' ? blockRows(blocks,type,value.approximate) : [encodeRow(value,type)]})),
+  };
+}
