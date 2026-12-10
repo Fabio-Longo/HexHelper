@@ -44,3 +44,11 @@ test('DEC mode returns padded contiguous hexadecimal bytes, never fake fitting i
   assert.deepEqual(vals(half,'Float32','le'),['0000003F']);
   assert.deepEqual(vals(half,'Float32','be'),['3F000000']);
 });
+test('HEX negative zero displays the same byte stream that its tables decode', () => {
+  const model = check('-0x0');
+  assert.equal(model.be,'00');
+  assert.equal(model.le,'00');
+  assert.equal(model.dec,'-0');
+  assert.deepEqual(vals(model,'Float64','be'),['0']);
+  assert.equal(check('-0').be,'8000000000000000');
+});

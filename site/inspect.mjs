@@ -178,15 +178,14 @@ function encodeRow(value,{width,format}) {
 }
 export function inspectCompact({value,mode},{hexDigits = 0} = {}) {
   const dec = positional(value,10,24);
-  const floatSummary = value.d !== 1n || value.negativeZero;
+  const floatSummary = mode === 'dec' && (value.d !== 1n || value.negativeZero);
   const encoded = floatSummary ? floatEncoding(value,floatFormats[1]) : null;
   const stream = encoded ? encoded.raw.toString(16).toUpperCase().padStart(16,'0').match(/../g)
     : byteStream(value,mode === 'hex' ? hexDigits : 0);
-  // A HEX negative zero is still an integer bit stream for table interpretation.
-  const blocks = mode === 'hex' && encoded ? byteStream(value,hexDigits) : stream;
+
   return {be:stream.join(''),le:stream.toReversed().join(''),dec:dec.text,decApprox:dec.approximate,
     hexApprox:encoded?.approximate ?? value.approximate,summaryKind:floatSummary ? 'float64' : 'bytes',
     tables:tableTypes.map(type => ({label:type.label,width:type.width,
-      rows:mode === 'hex' ? blockRows(blocks,type,value.approximate) : [encodeRow(value,type)]})),
+      rows:mode === 'hex' ? blockRows(stream,type,value.approximate) : [encodeRow(value,type)]})),
   };
 }

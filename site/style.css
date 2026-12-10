@@ -9,7 +9,7 @@
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans) }
 button, input { font: inherit; color: inherit }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--dec); outline-offset: 2px }
+button:focus-visible, a:focus-visible, .summary:focus-visible { outline: 2px solid var(--dec); outline-offset: 2px }
 [hidden] { display: none !important }
 .hex-color { color: var(--hex) } .dec-color { color: var(--dec) }
 .workspace { width: min(1060px, calc(100% - 28px)); margin: 15px auto 20px }
@@ -28,8 +28,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--dec); outline-o
 .help-button, .bits-toggle { display: grid; place-items: center; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--muted); font: 650 13px/1 var(--mono) }
 .help-button { width: 32px; height: 32px }
 .help-button:hover, .bits-toggle:hover, .bits-toggle[aria-pressed=true] { color: var(--dec); background: #223633; border-color: #44645e }
-.summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 6px 0 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface) }
-.summary-item { display: flex; min-width: 0; align-items: center; gap: 5px; padding: 2px 7px }
+.summary { display: flex; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #526360 var(--surface); margin: 6px 0 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface) }
+.summary-item { display: flex; flex: 1 0 0; min-width: max-content; align-items: center; gap: 5px; padding: 2px 7px }
 .summary-item + .summary-item { border-left: 1px solid var(--line) }
 .summary-item > div { min-width: 0 }
 .summary-label { font: 650 10px/1 var(--mono); color: var(--muted); white-space: nowrap; flex: none }
@@ -37,7 +37,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--dec); outline-o
 .copy:hover, .copy:focus-visible { border-color: #55716b; background: #253532 }
 .copy .datum { min-width: 0; overflow-wrap: anywhere }
 .summary .copy { font-weight: 650; letter-spacing: -.025em; white-space: nowrap }
-.summary .datum { overflow: hidden; text-overflow: ellipsis }
+
 .approx, .qualifier, .empty { font-size: .85em; color: var(--muted) }
 .tables { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 7px }
 .type { min-width: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--surface) }

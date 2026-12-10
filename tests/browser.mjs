@@ -161,6 +161,20 @@ try {
     return labels.length === 3 && labels.every(y => y === labels[0]) && le.right <= innerWidth;
   })()`),true,'Both byte-order columns should be visible at the default scroll position on mobile');
   await screenshot('mobile');
+  const summaryFits = () => js(`(() => {
+    const bar = document.querySelector('.summary');
+    return bar.scrollWidth <= bar.clientWidth + 1 && [...bar.querySelectorAll('.datum')].every(el => el.scrollWidth <= el.clientWidth + 1);
+  })()`);
+  await set('0.5');
+  assert.equal(await summaryFits(),true,'Both Float64 encodings should be readable at 390px');
+  await viewport(320,800,true);
+  await set('8C4319928');
+  assert.equal(await summaryFits(),true,'The requested example should fit at 320px');
+  await set('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF');
+  assert.equal(await js('document.documentElement.scrollWidth'),320);
+  assert.equal(await js("document.querySelector('.summary').tabIndex"),0);
+  await js("document.querySelector('#dec-result').closest('button').focus()");
+  assert.ok(await js("document.querySelector('.summary').scrollLeft > 0"),'Keyboard focus must reveal later values in the summary');
   assert.deepEqual(errors,[]);
   console.log(`Chromium smoke passed: ${url} (compact summary, chunked Int32 and Float32, override/undo, help, clipboard, 390px, no exceptions)`);
 } finally {
