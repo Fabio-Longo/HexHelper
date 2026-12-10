@@ -1,9 +1,10 @@
-import {tokenize,evaluate,remapOverrides} from './engine.mjs';
+import {tokenize,evaluate,editRange,remapOverrides} from './engine.mjs';
 import {inspect} from './inspect.mjs';
 
 const byId = id => document.getElementById(id);
 const input = byId('expression'), ink = byId('ink'), rows = byId('rows'), output = byId('output');
 let source = '', tokens = [], overrides = new Map(), before, pointer, toastTimer;
+const past = [], future = [];
 const el = (tag,cls,text) => {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -64,7 +65,7 @@ function table(data, mode) {
     if (!r.values.length) valueCell.append(el('span','empty','—'));
     for (const v of r.values) {
       if (mode === 'dec' && r.label.startsWith('Float')) {
-        valueCell.append(copyButton(`0x${r.be.replaceAll(' ','')}`,'encoding',`${r.label}, HEX`,v.approximate));
+        valueCell.append(copyButton(`0x${r.be.replaceAll(' ','')}`,'encoding',`${r.label}, HEX`,v.encodingApprox));
         valueCell.append(el('br'));
       }
       valueCell.append(copyButton(v.text,'value',`${r.label}, значение`,v.approximate));
@@ -106,6 +107,7 @@ function replace(text) {
   input.value = source = text;
   tokens = tokenize(text);
   overrides.clear();
+  past.length = future.length = 0;
   before = undefined;
   calculate();
 }
@@ -129,10 +131,40 @@ input.addEventListener('beforeinput', e => {
   }
   before = {start,end};
 });
-input.addEventListener('input', () => {
+function replayHistory(next,undo) {
+  const history = undo ? past : future, opposite = undo ? future : past;
+  const target = history.findLastIndex(change => (undo ? change.from : change.to) === next);
+  if (target === -1 || (undo ? history.at(-1).to : history.at(-1).from) !== source) {
+    past.length = future.length = 0;
+    return new Map(); // An untracked native edit must not move an override to the wrong token.
+  }
+  let text = source, parsed = tokens, result = overrides;
+  while (history.length > target) {
+    const change = history.pop();
+    const replacement = undo ? change.from : change.to;
+    const targetTokens = tokenize(replacement);
+    const end = undo ? change.end + change.to.length - change.from.length : change.end;
+    result = remapOverrides(text,replacement,parsed,targetTokens,result,{start:change.start,end});
+    text = replacement;
+    parsed = targetTokens;
+    opposite.push(change);
+  }
+  return result;
+}
+input.addEventListener('input', e => {
   const next = input.value;
   const parsed = tokenize(next);
-  overrides = remapOverrides(source,next,tokens,parsed,overrides,before);
+  if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+    overrides = replayHistory(next,e.inputType === 'historyUndo');
+  } else {
+    const edit = editRange(source,next,before);
+    overrides = remapOverrides(source,next,tokens,parsed,overrides,edit);
+    if (source !== next) {
+      past.push({from:source,to:next,...edit});
+      if (past.length > 100) past.shift();
+      future.length = 0;
+    }
+  }
   source = next;
   tokens = parsed;
   before = undefined;

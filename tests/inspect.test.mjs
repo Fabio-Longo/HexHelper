@@ -27,6 +27,8 @@ test('HEX floats distinguish reinterpretation from numeric conversion', () => {
   assert.equal(row('0x7F800000','Float32').values[0].text,'Infinity');
   assert.equal(row('0x7FC00001','Float32').values[0].text,'NaN');
   assert.equal(row('0x80000000','Float32').values[0].text,'-0');
+  assert.equal(row('0x3FB999999999999A','Float64').values[0].approximate,true);
+  assert.equal(row('0x3FF0000000000000','Float64').values[0].approximate,false);
 });
 test('DEC fractional values and signed zero get IEEE bits and no invented integers', () => {
   assert.equal(check('0.5').hex,'0x0.8');

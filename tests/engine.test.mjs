@@ -41,3 +41,16 @@ test('signed zero survives parsing and sign-changing arithmetic', () => {
   assert.equal(e('-0.0 * 3').value.negativeZero, true);
   assert.equal(e('-0 / -3').value.negativeZero, false);
 });
+test('Unicode minus inside an exponent is not a subtraction operator', () => {
+  assert.equal(e('1e−3').value.d, 1000n);
+  assert.equal(e('1.5e−3').value.d, 2000n);
+  assert.equal(e('1e−3').mode, 'dec');
+});
+test('fractional powers of extreme bases can have finite nonzero results', () => {
+  for (const [input, exponent] of [['(1e309)**.5',154.5], ['(1e-400)**.5',-200]]) {
+    const {n,d,approximate} = e(input).value;
+    assert.ok(n > 0n);
+    assert.ok(Math.abs((n.toString().length - d.toString().length) - exponent) <= 1);
+    assert.equal(approximate,true);
+  }
+});

@@ -3,8 +3,8 @@ const limitError = () => new Error('Выражение превышает пре
 const magnitude = n => n < 0n ? -n : n;
 const length = n => magnitude(n).toString(2).length;
 const signed = v => v.n < 0n || v.negativeZero;
-const decimal = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$/;
-const numericPatterns = [/^0x[\da-f]*/i, /^(?:\d+[.,]\d*|[.,]\d+)(?:e[+-]?\d+)?/i, /^\d+e[+-]\d+/i, /^[\da-f]+/i];
+const decimal = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+−-]?\d+)?$/;
+const numericPatterns = [/^0x[\da-f]*/i, /^(?:\d+[.,]\d*|[.,]\d+)(?:e[+−-]?\d+)?/i, /^\d+e[+−-]\d+/i, /^[\da-f]+/i];
 const symbols = {'×':'*', '÷':'/', '−':'-', '^':'**'};
 
 export function tokenize(text) {
@@ -32,7 +32,7 @@ export function tokenize(text) {
   return tokens;
 }
 
-export function remapOverrides(oldText, text, oldTokens, tokens, overrides, edit) {
+export function editRange(oldText, text, edit) {
   let start, oldEnd;
   if (edit && text.startsWith(oldText.slice(0, edit.start)) && text.endsWith(oldText.slice(edit.end))
       && text.length >= edit.start + oldText.length - edit.end) {
@@ -44,6 +44,10 @@ export function remapOverrides(oldText, text, oldTokens, tokens, overrides, edit
     while (start < Math.min(oldEnd, end) && oldText[start] === text[start]) start++;
     while (oldEnd > start && end > start && oldText[oldEnd - 1] === text[end - 1]) { oldEnd--; end--; }
   }
+  return {start,end:oldEnd};
+}
+export function remapOverrides(oldText, text, oldTokens, tokens, overrides, edit) {
+  const {start,end:oldEnd} = editRange(oldText,text,edit);
   const delta = text.length - oldText.length;
   const next = new Map();
   const target = new Map(tokens.map(t => [t.start, t]));
@@ -77,22 +81,25 @@ function rational(n, d = 1n, approximate = false, negativeZero = false) {
 function literal(token, base) {
   const s = token.text.replace(/^0x/i, '');
   if (base === 'hex') return rational(BigInt(`0x${s}`));
-  const [coefficient, exponent = '0'] = s.toLowerCase().replace(',', '.').split('e');
+  const [coefficient, exponent = '0'] = s.toLowerCase().replace(',', '.').replace('−','-').split('e');
   const [integer, fraction = ''] = coefficient.split('.');
   const shift = Number(exponent) - fraction.length;
   if (Math.abs(shift) > 1200) throw limitError();
   const n = BigInt((integer + fraction) || '0');
   return shift >= 0 ? rational(n * 10n ** BigInt(shift)) : rational(n, 10n ** BigInt(-shift));
 }
-function asNumber(v) {
-  if (!v.n) return v.negativeZero ? -0 : 0;
+function scaledParts(v) {
   const nShift = Math.max(0, length(v.n) - 54);
   const dShift = Math.max(0, length(v.d) - 54);
   const a = Number(magnitude(v.n) >> BigInt(nShift));
   const b = Number(v.d >> BigInt(dShift));
-  const diff = nShift - dShift;
+  return [a / b, nShift - dShift];
+}
+function asNumber(v) {
+  if (!v.n) return v.negativeZero ? -0 : 0;
+  const [mantissa,diff] = scaledParts(v);
   const offset = Math.max(-1022, Math.min(1023, diff));
-  return (signed(v) ? -1 : 1) * ((a / b * 2 ** offset) * 2 ** (diff - offset));
+  return (signed(v) ? -1 : 1) * ((mantissa * 2 ** offset) * 2 ** (diff - offset));
 }
 function approximateValue(v) {
   if (!Number.isFinite(v)) throw new Error('Степень не даёт конечного вещественного результата.');
@@ -122,7 +129,12 @@ function apply(op,a,b) {
     case '**': {
       if (v !== 1n) {
         if (!x && u < 0n) throw new Error('Деление на ноль.');
-        return approximateValue(asNumber(a) ** asNumber(b));
+        const base = asNumber(a), power = asNumber(b);
+        if (x > 0n && (!Number.isFinite(base) || base < 2 ** -1022)) {
+          const [mantissa,scale] = scaledParts(a);
+          return approximateValue(2 ** ((scale + Math.log2(mantissa)) * power));
+        }
+        return approximateValue(base ** power);
       }
       const p = magnitude(u);
       if (p > 2048n || Number(p) * (Math.max(length(x),length(y)) - 1) > LIMIT) throw limitError();

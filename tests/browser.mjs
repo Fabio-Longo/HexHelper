@@ -103,6 +103,30 @@ try {
   await js("document.querySelector('#expression').setSelectionRange(5,7)");
   await call('Input.insertText',{text:'11'});
   assert.equal(await text('#dec-result'),'27');
+  const key = async (key,code,windowsVirtualKeyCode,modifiers = 0) => {
+    await call('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code,windowsVirtualKeyCode,modifiers});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode,modifiers});
+  };
+  await set('10 - 10');
+  await js("document.querySelector('#expression').setSelectionRange(0,5)");
+  await key('Backspace','Backspace',8);
+  assert.equal(await text('#dec-result'),'10');
+  await key('Enter','Enter',13,1);
+  assert.equal(await text('#dec-result'),'16');
+  await key('z','KeyZ',90,2);
+  assert.equal(await text('#dec-result'),'-6');
+  await set('10 - 10');
+  await js("document.querySelector('#expression').setSelectionRange(0,5)");
+  await key('Backspace','Backspace',8);
+  await key('Enter','Enter',13,1);
+  await js(`(() => {
+    const input = document.querySelector('#expression');
+    input.setSelectionRange(2,2);
+    input.dispatchEvent(new InputEvent('beforeinput',{inputType:'historyUndo'}));
+    input.value = '10 - 10';
+    input.dispatchEvent(new InputEvent('input',{inputType:'historyUndo'}));
+  })()`);
+  assert.equal(await text('#dec-result'),'-6','History must replay the original edit range, not the current selection');
   await set('1 / 0');
   assert.match(await text('#feedback'),/Деление на ноль/);
   await set('0x3F800000');

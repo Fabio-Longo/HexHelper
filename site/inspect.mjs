@@ -94,18 +94,37 @@ function decodeFloat(raw,width) {
   const v = width === 32 ? view.getFloat32(0) : view.getFloat64(0);
   return Object.is(v,-0) ? '-0' : String(v);
 }
+function displayRounds(text,raw,format) {
+  if (!/^-?\d/.test(text)) return false; // Infinity and NaN are classifications, not rounded decimals.
+  const [coefficient,exponent = '0'] = text.replace(/^-/,'').split('e');
+  const tail = coefficient.split('.')[1] ?? '';
+  const decimalShift = Number(exponent) - tail.length;
+  const decDigits = BigInt(coefficient.replace('.',''));
+  const decN = decDigits * 10n ** BigInt(Math.max(0,decimalShift));
+  const decD = 10n ** BigInt(Math.max(0,-decimalShift));
+  const fraction = BigInt(format.fraction), leading = 1n << fraction;
+  const e = Number((raw >> fraction) & ((1n << BigInt(format.exponent)) - 1n));
+  const m = (raw & (leading - 1n)) | (e ? leading : 0n);
+  const binaryShift = (e || 1) - format.bias - format.fraction;
+  return binaryShift >= 0 ? (m << BigInt(binaryShift)) * decD !== decN
+    : m * decD !== decN << BigInt(-binaryShift);
+}
+function floatValue(raw,format,approximate) {
+  const text = decodeFloat(raw,format.width);
+  return {text,approximate:approximate || displayRounds(text,raw,format)};
+}
 function floatRows(value,mode) {
   return floatFormats.flatMap(format => {
     const {width} = format, name = `Float${width}`;
     const encoded = floatEncoding(value,format);
-    const converted = row(mode === 'hex' ? `${name} · число` : name,width,'кодирование IEEE 754',encoded.raw,[{
-      text:decodeFloat(encoded.raw,width),approximate:encoded.approximate,
-    }]);
+    const converted = row(mode === 'hex' ? `${name} · число` : name,width,'кодирование IEEE 754',encoded.raw,[
+      {...floatValue(encoded.raw,format,encoded.approximate),encodingApprox:encoded.approximate},
+    ]);
     if (mode === 'dec') return [converted];
     const raw = fittingBits(value.n,width);
-    const reinterpreted = raw === null ? row(name,width,'вне диапазона') : row(name,width,'чтение битов IEEE 754',raw,[{
-      text:decodeFloat(raw,width),approximate:value.approximate,
-    }]);
+    const reinterpreted = raw === null ? row(name,width,'вне диапазона') : row(name,width,'чтение битов IEEE 754',raw,[
+      floatValue(raw,format,value.approximate),
+    ]);
     return [reinterpreted,converted];
   });
 }
